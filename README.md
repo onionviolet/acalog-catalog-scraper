@@ -1,35 +1,47 @@
-# Modern Campus Catalog Exporter
+# acalog-catalog-scraper
 
-A browser userscript that exports every course from Washington and Lee's Modern Campus Catalog (formerly Acalog) into deterministic, LLM-friendly artifacts. Authentication and anti-bot state stay inside the user's normal browser session.
+A userscript that exports Washington and Lee's whole course catalog (Modern Campus, formerly Acalog) into files an LLM or a script can actually read. **It's hardwired to `catalog.wlu.edu`, so it's only useful if your school's catalog lives there too.**
 
-The exporter discovers the catalog's real page count, fetches every page with bounded backoff, and refuses to save a partial result. It parses each course into stable fields and can restrict the output to selected department prefixes.
+## Huh?
 
-## Features
-* **Structured output:** full Markdown and JSON snapshots with code, title, prerequisites, corequisites, FDR, credits, and description.
-* **Per-department archive:** a tar archive containing `_INDEX.md` and one Markdown file per prefix, including rough token estimates.
-* **Mechanical change detection:** after the first run, each export includes a compact JSON diff against the browser's previous snapshot.
-* **Completeness evidence:** output records expected and fetched page counts, source URL, catalog identifiers, capture time, and stable course fingerprints.
-* **Fail-closed collection:** a missing, empty, or persistently throttled page produces no artifacts.
-* **No credentials:** the script uses same-origin browser requests and never copies cookies or creates tokens.
+The catalog is a few thousand courses spread over a pile of paginated pages, and I wanted all of it in one place for planning and for feeding to an AI without copy-pasting. It runs inside your normal logged-in browser tab, so there are no cookies to copy and no tokens to leak. The first versions were console scripts (still in the repo); v3 is a proper userscript with tests.
 
-## How to Use
+## The fun parts
 
-1. Install `dist/acalog-catalog-export.user.js` in a userscript manager.
-2. Open the catalog's Courses page in the normal browser session.
-3. Click **Export catalog**. Enter comma-separated department prefixes such as `CSCI,MATH`, or leave the field empty for the full catalog.
-4. Keep the page open until the green status banner reports all pages fetched. The browser downloads JSON, Markdown, and a per-department tar archive. A diff also downloads when a previous snapshot exists.
+- **It won't lie about being done.** It reads the real page count from the catalog, fetches every page, and if one is missing, empty or stays throttled, you get no files at all instead of a quietly truncated catalog.
+- **Polite about the 202 throttle.** The catalog likes to answer "come back later" if you go fast, so it jitters its pacing and backs off with retries (up to 6) instead of dying after a few pages.
+- **Department filter.** Type `CSCI,MATH` and get only those prefixes, or leave it blank for everything.
+- **One Markdown file per department.** A tar archive with `_INDEX.md` plus a file per prefix, with rough token counts so you know what fits in a context window.
+- **Diffs between runs.** Run it again next term and it downloads a compact JSON diff (added, removed, changed courses) against the last snapshot stored in your browser.
+- **Receipts.** Every export records expected vs fetched pages, source URL, capture time and a stable fingerprint per course.
+- **Real fields.** Code, title, prerequisites, corequisites, FDR, credits and description, split on the catalog's inline markers rather than by line (the catalog crams them onto one line).
 
-Chrome may ask whether the catalog site can download multiple files. Allow it only for this site if you want all artifacts.
+## How?
 
-## How it Works
-`src/catalog-core.js` owns deterministic parsing, rendering, fingerprints, and diffs. `src/browser.js` owns same-origin collection and downloads. `npm run build` creates the installable userscript. `npm test` runs parser, filtering, diff, department-output, and syntax checks without network access.
+`src/catalog-core.js` does the parsing, rendering, fingerprints and diffs. `src/browser.js` does the same-origin fetching and downloads. `scripts/build.js` bundles them into `dist/acalog-catalog-export.user.js`, which is the thing you install.
 
-The older `catalog_grabber_v2.js` and `screaper code.js` remain as historical standalone console scripts. New work belongs in `src/` and the generated `dist/` file.
+## Run it
 
-## Development
+1. Install `dist/acalog-catalog-export.user.js` in a userscript manager (Tampermonkey, Violentmonkey, etc.).
+2. Open the catalog's Courses page (`https://catalog.wlu.edu/content.php...`) while signed in the usual way.
+3. Click **Export catalog**. Enter prefixes like `CSCI,MATH`, or leave it empty for all of it.
+4. Leave the tab open until the green banner says every page was fetched. You get JSON, Markdown and the per-department tar (plus a diff if there's a previous snapshot).
+
+Chrome may ask if the site can download multiple files. Say yes for this site or you'll only get some of the outputs.
+
+To hack on it:
 
 ```bash
-npm run build
-npm test
-npm run check
+npm run build   # regenerate dist/
+npm test        # parser, filter, diff and syntax checks, no network
+npm run check   # build + test + fail if dist/ is stale
 ```
+
+## Jank
+
+- The tests never touch the live catalog, so whether it works against the real site today is something I only find out by running it in a browser.
+- `catalog_grabber_v2.js` and `screaper code.js` are the old console scripts. They're kept for history and aren't maintained. New work goes in `src/`.
+
+## License
+
+None, all rights reserved.
